@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-time Voice Translator</title>
+    <style>
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #121212;
+            color: #e0e0e0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 1rem;
+            box-sizing: border-box;
+        }
+        .container {
+            background-color: #1e1e1e;
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            text-align: center;
+            width: 100%;
+            max-width: 500px;
+        }
+        h1 { color: #ffffff; margin-top: 0; }
+        p { margin-bottom: 1rem; color: #aaa; }
+        
+        #mic-icon {
+            width: 60px;
+            height: 60px;
+            margin: 0 auto 1.5rem auto;
+            background-color: #333;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background-color 0.3s;
+        }
+        #mic-icon svg {
+            width: 30px;
+            height: 30px;
+            fill: #e0e0e0;
+        }
+        #mic-icon.listening {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(74, 144, 226, 0.7); }
+            70% { box-shadow: 0 0 0 20px rgba(74, 144, 226, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(74, 144, 226, 0); }
+        }
+
+        .controls {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        button, select {
+            flex-grow: 1;
+            padding: 12px;
+            border-radius: 6px;
+            border: none;
+            font-weight: bold;
+            font-size: 1rem;
+            color: white;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        select {
+            background-color: #333;
+            -webkit-appearance: none;
+            appearance: none;
+            text-align: center;
+        }
+        button { background-color: #4A90E2; }
+        button:hover:not(:disabled) { background-color: #357ABD; }
+        button#stopButton { background-color: #D0021B; }
+        button#stopButton:hover:not(:disabled) { background-color: #a80216; }
+        button:disabled {
+            background-color: #555;
+            cursor: not-allowed;
+        }
+
+        #status { font-weight: bold; font-size: 1.1rem; }
+        .transcripts {
+            margin-top: 1.5rem;
+            text-align: left;
+            background-color: #282828;
+            padding: 1rem;
+            border-radius: 8px;
+            min-height: 80px;
+        }
+        .transcripts div { margin-bottom: 0.5rem; }
+        .transcripts strong { color: #4A90E2; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Real-time Voice Translator</h1>
+        <p>Select a language, start the conversation, and I will translate your speech in real-time.</p>
+        
+        <div id="mic-icon">
+            <svg viewBox="0 0 384 512"><path d="M192 0C139 0 96 43 96 96V256c0 53 43 96 96 96s96-43 96-96V96c0-53-43-96-96-96zM64 216c0-21.2 11.1-40.1 28.8-50.5S127.3 150 144.7 156.9c15.8 6.2 25.3 22.8 25.3 40.2v43.4c-12.8-11-28.8-17.4-46-17.4-44.2 0-80 35.8-80 80v32c0 8.8-7.2 16-16 16s-16-7.2-16-16V288c0-53 43-96 96-96s96 43 96 96v32c0 8.8-7.2 16-16 16s-16-7.2-16-16V288c0-44.2-35.8-80-80-80s-80 35.8-80 80v32c0 8.8-7.2 16-16 16s-16-7.2-16-16V216zm256 128c0-8.8-7.2-16-16-16s-16 7.2-16 16v32c0 44.2-35.8 80-80 80s-80-35.8-80-80v-32c0-8.8-7.2-16-16-16s-16 7.2-16 16v32c0 53 43 96 96 96s96-43 96-96V344z"/></svg>
+        </div>
+
+        <select id="languageSelect">
+            <option value="Spanish">Spanish</option>
+            <option value="French">French</option>
+            <option value="German">German</option>
+            <option value="Italian">Italian</option>
+            <option value="Japanese">Japanese</option>
+            <option value="Korean">Korean</option>
+            <option value="Hindi">Hindi</option>
+            <option value="Portuguese">Portuguese</option>
+        </select>
+
+        <div class="controls">
+            <button id="startButton">Start</button>
+            <button id="stopButton" disabled>Stop</button>
+        </div>
+        
+        <p>Status: <span id="status">Idle</span></p>
+
+        <div class="transcripts">
+            <div id="transcriptEl"><strong>You said:</strong> <em>...</em></div>
+            <div id="translationEl"><strong>Translation:</strong> <em>...</em></div>
+        </div>
+    </div>
+
+    <script type="importmap">
+    {
+      "imports": {
+        "@google/genai": "https://aistudiocdn.com/@google/genai@^1.27.0"
+      }
+    }
+    </script>
+    <script type="module">
+        import { GoogleGenAI, Modality } from "@google/genai";
+
+        // DOM Elements
+        const startButton = document.getElementById('startButton');
+        const stopButton = document.getElementById('stopButton');
+        const statusEl = document.getElementById('status');
+        const micIcon = document.getElementById('mic-icon');
+        const languageSelect = document.getElementById('languageSelect');
+        const transcriptEl = document.getElementById('transcriptEl');
+        const translationEl = document.getElementById('translationEl');
+
+        // State variables
+        let sessionPromise;
+        let stream;
+        let scriptProcessor;
+        let source;
+        let inputAudioContext;
+        let outputAudioContext;
+        let nextStartTime = 0;
+        const sources = new Set();
+        
+        startButton.onclick = async () => {
+            // IMPORTANT: Replace with your actual Gemini API Key
+            const apiKey = "AIzaSyAMvRYe_khfGgFr28re7R9LuPChGC4RUWs";
+            if (apiKey === "PASTE_YOUR_API_KEY_HERE") {
+                alert("Please open the HTML file and replace 'PASTE_YOUR_API_KEY_HERE' with your actual Gemini API Key.");
+                return;
+            }
+            
+            // Update UI
+            startButton.disabled = true;
+            stopButton.disabled = false;
+            languageSelect.disabled = true;
+            statusEl.textContent = 'Connecting...';
+            transcriptEl.innerHTML = `<strong>You said:</strong> <em>...</em>`;
+            translationEl.innerHTML = `<strong>Translation:</strong> <em>...</em>`;
+
+            // Initialize audio contexts on user interaction
+            inputAudioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+            outputAudioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+
+            try {
+                const ai = new GoogleGenAI({ apiKey });
+                const selectedLanguage = languageSelect.value;
+                
+                sessionPromise = ai.live.connect({
+                    model: 'gemini-2.5-flash-native-audio-preview-09-2025',
+                    systemInstruction: `You are a live translator. The user will speak in their language, and you must translate everything they say into ${selectedLanguage}. Respond ONLY with the audio of the translation. Do not add any commentary or extra words.`,
+                    config: {
+                        responseModalities: [Modality.AUDIO, Modality.TEXT],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } },
+                        },
+                    },
+                    callbacks: {
+                        onopen: async () => {
+                            statusEl.textContent = 'Listening...';
+                            micIcon.classList.add('listening');
+                            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                            source = inputAudioContext.createMediaStreamSource(stream);
+                            scriptProcessor = inputAudioContext.createScriptProcessor(4096, 1, 1);
+                            
+                            scriptProcessor.onaudioprocess = (audioProcessingEvent) => {
+                                const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
+                                const pcmBlob = createBlob(inputData);
+                                sessionPromise.then((session) => {
+                                    session.sendRealtimeInput({ media: pcmBlob });
+                                });
+                            };
+
+                            source.connect(scriptProcessor);
+                            scriptProcessor.connect(inputAudioContext.destination);
+                        },
+                        onmessage: async (message) => {
+                            // Display the user's speech
+                            const userTranscript = message.serverContent?.speechToText;
+                            if (userTranscript) {
+                                transcriptEl.innerHTML = `<strong>You said:</strong> ${userTranscript}`;
+                            }
+
+                            // Display the text translation and play audio
+                            const modelTurn = message.serverContent?.modelTurn?.parts[0];
+                            if (modelTurn) {
+                                if(modelTurn.text) {
+                                    translationEl.innerHTML = `<strong>Translation:</strong> ${modelTurn.text}`;
+                                }
+                                const base64EncodedAudioString = modelTurn.inlineData?.data;
+                                if (base64EncodedAudioString) {
+                                    playAudio(base64EncodedAudioString);
+                                }
+                            }
+
+                            // Handle interruption
+                            const interrupted = message.serverContent?.interrupted;
+                            if (interrupted) {
+                                for (const s of sources.values()) {
+                                    s.stop();
+                                    sources.delete(s);
+                                }
+                                nextStartTime = 0;
+                            }
+                        },
+                        onerror: (e) => {
+                            console.error('Live API Error:', e);
+                            statusEl.textContent = 'Error. Check console.';
+                            stopConversation();
+                        },
+                        onclose: () => {
+                            stopConversation();
+                        },
+                    },
+                });
+
+            } catch (err) {
+                console.error(err);
+                statusEl.textContent = 'Failed to start. Check console.';
+                stopConversation();
+            }
+        };
+        
+        stopButton.onclick = () => {
+            stopConversation();
+        };
+
+        async function playAudio(base64Audio) {
+            nextStartTime = Math.max(nextStartTime, outputAudioContext.currentTime);
+            const audioBuffer = await decodeAudioData(
+                decode(base64Audio),
+                outputAudioContext,
+                24000,
+                1,
+            );
+            const audioSource = outputAudioContext.createBufferSource();
+            audioSource.buffer = audioBuffer;
+            audioSource.connect(outputAudioContext.destination);
+            audioSource.addEventListener('ended', () => {
+                sources.delete(audioSource);
+            });
+            audioSource.start(nextStartTime);
+            nextStartTime = nextStartTime + audioBuffer.duration;
+            sources.add(audioSource);
+        }
+
+        function stopConversation() {
+            if (sessionPromise) {
+                sessionPromise.then(session => session.close());
+                sessionPromise = null;
+            }
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+            if (scriptProcessor) {
+                scriptProcessor.disconnect();
+                scriptProcessor = null;
+            }
+            if (source) {
+                source.disconnect();
+                source = null;
+            }
+            for (const s of sources.values()) {
+                s.stop();
+                sources.delete(s);
+            }
+            nextStartTime = 0;
+            
+            if (inputAudioContext && inputAudioContext.state !== 'closed') {
+                inputAudioContext.close();
+            }
+            if (outputAudioContext && outputAudioContext.state !== 'closed') {
+                outputAudioContext.close();
+            }
+
+            // Reset UI
+            startButton.disabled = false;
+            stopButton.disabled = true;
+            languageSelect.disabled = false;
+            micIcon.classList.remove('listening');
+            statusEl.textContent = 'Idle';
+        }
+
+        // --- Audio Helper Functions ---
+        function encode(bytes) {
+            let binary = '';
+            const len = bytes.byteLength;
+            for (let i = 0; i < len; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary);
+        }
+
+        function createBlob(data) {
+            const l = data.length;
+            const int16 = new Int16Array(l);
+            for (let i = 0; i < l; i++) {
+                int16[i] = data[i] * 32768;
+            }
+            return {
+                data: encode(new Uint8Array(int16.buffer)),
+                mimeType: 'audio/pcm;rate=16000',
+            };
+        }
+
+        function decode(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes;
+        }
+
+        async function decodeAudioData(data, ctx, sampleRate, numChannels) {
+            const dataInt16 = new Int16Array(data.buffer);
+            const frameCount = dataInt16.length / numChannels;
+            const buffer = ctx.createBuffer(numChannels, frameCount, sampleRate);
+            for (let channel = 0; channel < numChannels; channel++) {
+                const channelData = buffer.getChannelData(channel);
+                for (let i = 0; i < frameCount; i++) {
+                    channelData[i] = dataInt16[i * numChannels + channel] / 32768.0;
+                }
+            }
+            return buffer;
+        }
+    </script>
+</body>
+</html>

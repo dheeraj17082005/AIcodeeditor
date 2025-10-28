@@ -1,0 +1,8 @@
+
+export enum AiAction {
+  GENERATE = 'GENERATE',
+  EXPLAIN = 'EXPLAIN',
+  REFACTOR = 'REFACTOR',
+  FIX_BUGS = 'FIX_BUGS',
+  TRANSLATE = 'TRANSLATE',
+}
